@@ -1,0 +1,23 @@
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {default:worker}=await import(new URL('./worker.js', import.meta.url).href);
+const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+function prepare(sql){let args=[];const stmt=db.prepare(sql);const api={bind(...a){args=a;return api;},async first(){return stmt.get(...args)||null;},async all(){return {results:stmt.all(...args)};},async run(){return stmt.run(...args);}};return api;}
+const env={DB:{prepare},ALLOWED_ORIGIN:'https://example.github.io',RATE_LIMIT_SALT:'test-only-salt'};
+const request=(method,data,origin=env.ALLOWED_ORIGIN)=>new Request('https://rsvp.example/',{method,headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},...(data?{body:JSON.stringify(data)}:{})});
+const send=(method,data,origin)=>worker.fetch(request(method,data,origin),env);
+assert.equal((await send('GET',null,'https://other.example')).status,403);
+assert.equal((await send('OPTIONS')).status,204);
+let result=await (await send('GET')).json();assert.equal(result.attendingCount,0);
+const guest={id:crypto.randomUUID(),name:'Alex Example',attendance:'yes',guests:3,wish:'Congratulations!',publish:true,website:''};
+assert.equal((await send('POST',guest)).status,201);
+assert.equal((await send('POST',guest)).status,200);
+result=await (await send('GET')).json();assert.equal(result.attendingCount,3);assert.equal(result.blessingsCount,1);assert.equal(result.blessings.length,0);
+db.prepare('UPDATE rsvps SET approved=1').run();
+result=await (await send('GET')).json();assert.equal(result.blessings[0].name,'Alex');assert.equal(JSON.stringify(result).includes('Alex Example'),false);
+assert.equal((await send('POST',{...guest,id:crypto.randomUUID(),guests:-1})).status,400);
+assert.equal((await send('POST',{...guest,id:crypto.randomUUID(),website:'spam'})).status,400);
+assert.equal((await send('POST',{...guest,id:crypto.randomUUID(),name:'Private Guest',attendance:'no',guests:0,publish:false})).status,201);
+db.prepare('UPDATE rsvps SET approved=1').run();result=await (await send('GET')).json();assert.equal(result.attendingCount,3);assert.equal(result.blessings.length,1);
+console.log('Backend checks passed: storage, counts, duplicate retries, validation, origin checks, and blessing privacy. No external requests or emails sent.');

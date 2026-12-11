@@ -1,0 +1,11 @@
+name = "dwij-pushti-rsvp"
+main = "worker.js"
+compatibility_date = "2026-12-11"
+
+[vars]
+ALLOWED_ORIGIN = "https://YOUR-USERNAME.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dwij-pushti-rsvps"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
